@@ -288,6 +288,92 @@ mod assoc {
     }
 }
 
+/// A web browser installed on this computer.
+#[derive(serde::Serialize, Clone, PartialEq, Debug)]
+struct Browser {
+    /// The browser's program; what `open_url` takes back.
+    id: String,
+    name: String,
+}
+
+/// The web browsers installed on this computer (Windows; elsewhere none, and
+/// links open in the default browser).
+#[tauri::command]
+async fn browsers() -> Vec<Browser> {
+    tauri::async_runtime::spawn_blocking(installed_browsers).await.unwrap_or_default()
+}
+
+#[cfg(windows)]
+fn installed_browsers() -> Vec<Browser> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+    let mut out: Vec<Browser> = Vec::new();
+    for (root, path) in [
+        (HKEY_CURRENT_USER, r"SOFTWARE\Clients\StartMenuInternet"),
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\Clients\StartMenuInternet"),
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Clients\StartMenuInternet"),
+    ] {
+        let Ok(clients) = RegKey::predef(root).open_subkey(path) else { continue };
+        for key in clients.enum_keys().flatten() {
+            let Ok(client) = clients.open_subkey(&key) else { continue };
+            let name: String = client.get_value("").unwrap_or_else(|_| key.clone());
+            let Ok(command) = client.open_subkey(r"shell\open\command").and_then(|c| c.get_value::<String, _>("")) else { continue };
+            let Some(program) = command_program(&command) else { continue };
+            if !Path::new(&program).is_file() || out.iter().any(|b| b.id.eq_ignore_ascii_case(&program)) {
+                continue;
+            }
+            out.push(Browser { id: program, name });
+        }
+    }
+    out.sort_by_key(|b| b.name.to_lowercase());
+    out
+}
+
+#[cfg(not(windows))]
+fn installed_browsers() -> Vec<Browser> {
+    Vec::new()
+}
+
+/// The program of a registered command line: `"C:\x\chrome.exe" --flag` or `C:\x\firefox.exe`.
+fn command_program(command: &str) -> Option<String> {
+    let command = command.trim();
+    let program = match command.strip_prefix('"') {
+        Some(rest) => rest.split('"').next()?,
+        None => {
+            let end = command.to_ascii_lowercase().find(".exe").map(|i| i + 4).unwrap_or(command.len());
+            &command[..end]
+        }
+    };
+    (!program.is_empty()).then(|| program.to_string())
+}
+
+/// Opens a web link (http, https or mailto) in the default browser or mail
+/// program, or in `browser`, which must be one of `browsers()`. Other
+/// addresses are refused, so a link can never start a program.
+#[tauri::command]
+async fn open_url(app: AppHandle, url: String, browser: Option<String>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let parsed = tauri::Url::parse(&url).map_err(|e| format!("{url}: {e}"))?;
+    let scheme = parsed.scheme().to_string();
+    if !matches!(scheme.as_str(), "http" | "https" | "mailto") {
+        return Err(format!("links of the kind {scheme}: are not opened"));
+    }
+    match browser {
+        Some(program) if scheme != "mailto" => {
+            let known = tauri::async_runtime::spawn_blocking(installed_browsers)
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .any(|b| b.id.eq_ignore_ascii_case(&program));
+            if !known {
+                return Err(format!("{program} is not an installed browser"));
+            }
+            std::process::Command::new(&program).arg(parsed.as_str()).spawn().map(|_| ()).map_err(|e| format!("{program}: {e}"))
+        }
+        _ => app.opener().open_url(parsed.as_str(), None::<&str>).map_err(|e| e.to_string()),
+    }
+}
+
 /// Opens a directory in the default file manager. Only existing directories are
 /// accepted, so this can never launch a program.
 #[tauri::command]
@@ -682,6 +768,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            browsers,
+            open_url,
             read_doc,
             edit_doc,
             copy_file,
@@ -730,6 +818,13 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn program_of_a_browser_command() {
+        assert_eq!(command_program(r#""C:\Program Files\Google\Chrome\Application\chrome.exe" --single-argument %1"#).as_deref(), Some(r"C:\Program Files\Google\Chrome\Application\chrome.exe"));
+        assert_eq!(command_program(r"C:\Firefox\firefox.exe -osint -url %1").as_deref(), Some(r"C:\Firefox\firefox.exe"));
+        assert_eq!(command_program("  "), None);
+    }
 
     #[cfg(windows)]
     #[test]

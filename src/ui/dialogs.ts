@@ -3,6 +3,7 @@ import { basename } from "../paths";
 import { FORMATS, isFormatEnabled } from "../formats/registry";
 import { APP_VERSION, RELEASES, type Release } from "../releaseNotes";
 import { PLUGINS, isEnabled } from "../render/renderer";
+import type { Browser } from "../backend";
 import { type Config, DOUBLE_TAB_MS, DOUBLE_TAB_RANGE, doubleTabMs, type ThemeSetting } from "../state";
 import { installedPlugins } from "../plugins/manager";
 import { el, openModal } from "./overlay";
@@ -75,6 +76,32 @@ export function showHistoryTree(tree: HistoryTree, onPick: (node: HistoryNode) =
   body.querySelector<HTMLElement>(".current")?.focus();
 }
 
+/** What a click on a web link does: ask with a menu of the browsers, or open the default or a chosen browser right away. */
+export function webLinksSetting(current: () => string, change: (choice: string) => void, browsers: () => Promise<Browser[]>): HTMLElement {
+  const select = el("select", {});
+  const fill = (installed: Browser[]) => {
+    const choice = current();
+    const options: [string, string][] = [
+      ["ask", "Ask each time (default browser, other browsers, copy link)"],
+      ["default", "Open in the default browser right away"],
+      ...installed.map((b): [string, string] => [b.id, `Open in ${b.name} right away`]),
+    ];
+    // A browser chosen earlier that is no longer installed stays listed, so the setting is visible.
+    if (!options.some(([v]) => v === choice)) options.push([choice, `Open in ${choice} right away (not found)`]);
+    select.replaceChildren(...options.map(([value, label]) => el("option", { value, textContent: label, selected: value === choice })));
+  };
+  fill([]);
+  void browsers().then(fill, () => undefined);
+  select.addEventListener("change", () => change(select.value));
+  return el(
+    "fieldset",
+    {},
+    el("legend", { textContent: "Web links" }),
+    el("label", { className: "mdz-field" }, el("span", { textContent: "Click on a web link" }), select),
+    el("p", { className: "mdz-hint", textContent: "E-mail links (mailto:) always open in the mail program." }),
+  );
+}
+
 /** Settings of the double Tab: the longest gap, and a field to try it in. */
 export function doubleTabSetting(current: () => number, change: (ms: number) => void): HTMLElement {
   const [min, max] = DOUBLE_TAB_RANGE;
@@ -118,7 +145,7 @@ export function doubleTabSetting(current: () => number, change: (ms: number) => 
   );
 }
 
-export function showSettings(config: Config, onChange: (config: Config) => void, checkNow: () => void, pluginsChanged: () => void, section?: "plugins"): void {
+export function showSettings(config: Config, onChange: (config: Config) => void, checkNow: () => void, pluginsChanged: () => void, section?: "plugins" | "links", browsers: () => Promise<Browser[]> = async () => []): void {
   const themes: [ThemeSetting, string][] = [
     ["auto", "Follow system"],
     ["light", "Light"],
@@ -204,6 +231,11 @@ export function showSettings(config: Config, onChange: (config: Config) => void,
     () => doubleTabMs(config),
     (ms) => onChange((config = { ...config, doubleTabMs: ms })),
   );
+  const linksGroup = webLinksSetting(
+    () => config.webLinks ?? "ask",
+    (choice) => onChange((config = { ...config, webLinks: choice })),
+    browsers,
+  );
   const daily = el("input", { type: "checkbox", checked: config.checkUpdates });
   daily.dataset.nav = "";
   daily.addEventListener("change", () => {
@@ -226,8 +258,9 @@ export function showSettings(config: Config, onChange: (config: Config) => void,
     },
     changed: pluginsChanged,
   });
-  const layer = openModal("Settings", el("div", { className: "mdz-settings" }, themeGroup, zoomGroup, keyboardGroup, formatGroup, pluginsGroup, pluginGroup, updateGroup));
+  const layer = openModal("Settings", el("div", { className: "mdz-settings" }, themeGroup, zoomGroup, linksGroup, keyboardGroup, formatGroup, pluginsGroup, pluginGroup, updateGroup));
   if (section === "plugins") pluginsGroup.scrollIntoView({ block: "start" });
+  if (section === "links") linksGroup.scrollIntoView({ block: "start" });
   now.addEventListener("click", () => {
     layer.close();
     checkNow();

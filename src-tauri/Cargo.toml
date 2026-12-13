@@ -41,6 +41,8 @@ ashpd = { version = "0.13", default-features = false, features = ["tokio", "open
 clipboard-win = "5.4.1"
 # "Open with" submenu: the applications the shell recommends for a file type.
 windows = { version = "0.62", features = ["Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell"] }
+# The installed web browsers (registry key StartMenuInternet), to open web links in a chosen one.
+winreg = "0.55"
 
 [profile.release]
 codegen-units = 1

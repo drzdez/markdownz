@@ -114,13 +114,25 @@ export function fileSrc(path: string): string {
   return inTauri ? convertFileSrc(path) : path;
 }
 
-export async function openExternal(url: string): Promise<void> {
+/** Opens a web link (http, https, mailto) in the default browser, or in `browser` from `browsers()`. */
+export async function openExternal(url: string, browser?: string): Promise<void> {
   if (!inTauri) {
     window.open(url, "_blank", "noopener");
     return;
   }
-  const { openUrl } = await import("@tauri-apps/plugin-opener");
-  await openUrl(url);
+  await invoke("open_url", { url, browser: browser ?? null });
+}
+
+/** A web browser installed on this computer. */
+export interface Browser {
+  /** Its program, what openExternal takes. */
+  id: string;
+  name: string;
+}
+
+/** The web browsers installed on this computer (Windows; elsewhere none). */
+export async function browsers(): Promise<Browser[]> {
+  return inTauri ? invoke<Browser[]>("browsers").catch(() => []) : [];
 }
 
 /** Opens an existing folder in the default file manager. */

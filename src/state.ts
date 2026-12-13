@@ -54,6 +54,8 @@ export interface Config {
   tocSide?: "left" | "right";
   tocDetail?: number;
   tocWidth?: number;
+  /** Web links in documents: "ask" (default) offers the browsers on each click, "default" opens the default browser right away, anything else is the program of the browser to open right away. */
+  webLinks?: string;
   /** Longest gap between two Tab presses that still counts as a double Tab, in ms (default DOUBLE_TAB_MS). */
   doubleTabMs?: number;
   /** Check for a new version once a day at start. */

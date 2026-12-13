@@ -212,7 +212,7 @@ export class App {
   }
 
   private help(section?: HelpSection): void {
-    showHelp((url) => void backend.openExternal(url), section);
+    showHelp((url) => void this.openWebLink(url), section);
   }
 
   /**
@@ -1488,7 +1488,7 @@ export class App {
           this.jumpInDocument(tab, target.id);
           break;
         case "external":
-          await backend.openExternal(target.url);
+          await this.openWebLink(target.url);
           break;
         case "file":
           toast(`No viewer for this file type, showing it in the file manager: ${basename(target.path)}`);
@@ -1513,6 +1513,50 @@ export class App {
     tab.saveScroll();
     tab.history.navigate(canonical);
     await this.renderTab(tab, hash ? { hash } : "top");
+  }
+
+  /** Where the last click was, for the menu of a clicked web link. */
+  private lastClick = { x: 0, y: 0, time: 0 };
+
+  /**
+   * A web link: opened right away in the browser chosen in Settings, or a menu
+   * offers the default browser, the installed browsers and copying the link.
+   * mailto: links always go to the mail program.
+   */
+  private async openWebLink(url: string): Promise<void> {
+    const choice = this.config.webLinks ?? "ask";
+    if (/^mailto:/i.test(url) || choice === "default") return backend.openExternal(url);
+    if (choice !== "ask") {
+      try {
+        return await backend.openExternal(url, choice);
+      } catch (e) {
+        toast(`The browser from Settings cannot open it (${e}); opening the default browser`, "warning");
+        return backend.openExternal(url);
+      }
+    }
+    const installed = await backend.browsers();
+    // At the click, or below the link reached with the keyboard.
+    let { x, y } = this.lastClick;
+    if (Date.now() - this.lastClick.time > 1500) {
+      const r = (document.activeElement as HTMLElement | null)?.getBoundingClientRect();
+      x = r ? r.left : 40;
+      y = r ? r.bottom + 4 : 40;
+    }
+    const open = (browser?: string) => () => void backend.openExternal(url, browser).catch((e) => toast(`Cannot open ${url}: ${e}`, "warning"));
+    showContextMenu(x, y, [
+      { label: "Open in the default browser", detail: url.length > 80 ? `${url.slice(0, 79)}…` : url, action: open() },
+      ...installed.map((b) => ({ label: `Open in ${b.name}`, action: open(b.id) })),
+      null,
+      {
+        label: "Copy link",
+        action: () =>
+          void navigator.clipboard.writeText(url).then(
+            () => toast("Link copied"),
+            (e) => toast(`Cannot copy: ${e}`),
+          ),
+      },
+      { label: "Open web links without asking…", hint: "Settings", action: () => this.openSettings("links") },
+    ]);
   }
 
   /** The last Tab press: when and in which part of the window it started (two quick presses jump between the parts). */
@@ -1941,13 +1985,14 @@ export class App {
     this.scheduleSave();
   }
 
-  private openSettings(section?: "plugins"): void {
+  private openSettings(section?: "plugins" | "links"): void {
     showSettings(
       this.config,
       (config) => void this.updateConfig(config),
       () => void this.checkUpdates(true),
       () => this.pluginsChanged(),
       section,
+      backend.browsers,
     );
   }
 
@@ -2005,6 +2050,7 @@ export class App {
 
   private bindEvents(): void {
     window.addEventListener("keydown", (e) => this.onKey(e), true);
+    window.addEventListener("click", (e) => (this.lastClick = { x: e.clientX, y: e.clientY, time: Date.now() }), true);
     // Mouse back/forward buttons.
     window.addEventListener("mouseup", (e) => {
       if (e.button === 3) void this.back();
