@@ -81,6 +81,11 @@
   </keywords>
 
   <releases>
+    <release version="0.5.3" date="2026-12-13">
+      <description>
+        <p>Web links in documents open again: before, every http or https link failed with "Not allowed to open url". A click on a link offers the default browser, each installed browser and copying the link; in Settings, Web links, a link can instead open right away in the default browser or in a chosen one. E-mail links go to the mail program.</p>
+      </description>
+    </release>
     <release version="0.5.2" date="2026-11-17">
       <description>
         <p>Table of contents: a slider in its header sets the detail, from the main chapters through all heading levels to the bullets of Markdown documents. Drag its edge to change the width; the mark on the edge opens and closes it, and it can move to the right side. A chapter clicked in it now stays below the width ruler and is highlighted correctly.</p>
